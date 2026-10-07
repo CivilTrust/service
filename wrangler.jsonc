@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "civiltrust-service",
+  "main": "src/entry.cloudflare.ts",
+  "compatibility_date": "2026-09-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "civiltrust-d1",
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ],
+  "triggers": {
+    "crons": ["59 23 * * *"]
+  },
+  "vars": {
+    "NODE_ROLE": "primary",
+    "CHAIN_ID": "42161",
+    "REGISTRY_CONTRACT_ADDRESS": "0x0000000000000000000000000000000000000000"
+  }
+}
