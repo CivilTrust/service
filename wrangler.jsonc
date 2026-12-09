@@ -8,7 +8,7 @@
     {
       "binding": "DB",
       "database_name": "civiltrust-d1",
-      "database_id": "00000000-0000-0000-0000-000000000000"
+      "database_id": "372b0a85-fc54-4f37-8087-a7a4f2743c83"
     }
   ],
   "triggers": {
@@ -16,7 +16,8 @@
   },
   "vars": {
     "NODE_ROLE": "primary",
-    "CHAIN_ID": "42161",
+    "CHAIN_ID": "421614",
+    "ARBITRUM_RPC_URL": "https://sepolia-rollup.arbitrum.io/rpc",
     "REGISTRY_CONTRACT_ADDRESS": "0x0000000000000000000000000000000000000000"
   }
 }
