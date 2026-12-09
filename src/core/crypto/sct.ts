@@ -8,6 +8,7 @@ import {
 import { privateKeyToAccount } from "viem/accounts";
 import type {
   EIP712DomainData,
+  PqcAttestation,
   SignedCommitmentToken,
 } from "../domain/types.js";
 
@@ -121,4 +122,35 @@ export function receiptSignerAddresses(
     addresses.push(privateKeyToAccount(receiptSignerKey).address);
   }
   return addresses;
+}
+
+/**
+ * Deterministic 32-byte digest of an SCT receipt payload for ML-DSA-65
+ * post-quantum attestation (CivilTrustRegistry v1.5.0).
+ */
+export function sctPqcAttestationDigest(sct: SignedCommitmentToken): Hex {
+  return keccak256(
+    toHex(
+      JSON.stringify({
+        chainId: sct.domain.chainId,
+        verifyingContract: sct.domain.verifyingContract.toLowerCase(),
+        agreementHash: sct.message.agreementHash.toLowerCase(),
+        dateKey: sct.message.dateKey,
+        timestamp: sct.message.timestamp,
+        nonce: sct.message.nonce.toLowerCase(),
+        signer: sct.signer.toLowerCase(),
+      }),
+    ),
+  );
+}
+
+export function attachPqcAttestation(
+  sct: SignedCommitmentToken,
+  pqcAttestation: PqcAttestation,
+): SignedCommitmentToken {
+  return {
+    ...sct,
+    version: "1.5.0",
+    pqcAttestation,
+  };
 }

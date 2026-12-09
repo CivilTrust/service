@@ -2,8 +2,10 @@ import { describe, expect, it } from "bun:test";
 import { keccak256, toHex, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import {
+  attachPqcAttestation,
   generateSCTNonce,
   receiptSignerAddresses,
+  sctPqcAttestationDigest,
   signSCT,
   verifySCT,
 } from "../../src/core/crypto/sct.js";
@@ -118,5 +120,29 @@ describe("SCT Receipt Cryptography & QR Encoding", () => {
       await verifySCT(sct, receiptSignerAddresses(privateKey, receiptSignerKey)),
     ).toBe(true);
     expect(await verifySCT(sct, receiptSignerAddresses(privateKey))).toBe(false);
+  });
+
+  it("should attach PQC ML-DSA-65 attestation while preserving EIP-712 verification", async () => {
+    const agreementHash = keccak256(toHex("doc:pqc-sct"));
+    const sct = await signSCT(
+      agreementHash,
+      20261209,
+      1789345000,
+      generateSCTNonce(agreementHash, 1789345000),
+      privateKey,
+      domain,
+    );
+    const digest = sctPqcAttestationDigest(sct);
+    expect(digest.startsWith("0x")).toBe(true);
+
+    const pqcSct = attachPqcAttestation(sct, {
+      algorithm: "ML-DSA-65",
+      publicKeyCommitment: keccak256(toHex("ml-dsa-65-pub")),
+      signature: "base64-mldsa65-sig-placeholder",
+    });
+
+    expect(pqcSct.version).toBe("1.5.0");
+    expect(pqcSct.pqcAttestation?.algorithm).toBe("ML-DSA-65");
+    expect(await verifySCT(pqcSct)).toBe(true);
   });
 });

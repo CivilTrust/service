@@ -14,8 +14,14 @@ export interface SCTReceiptMessage {
   nonce: Hex;
 }
 
+export interface PqcAttestation {
+  algorithm: "ML-DSA-65" | "ML-DSA-87" | "SLH-DSA-SHA2-128f";
+  publicKeyCommitment: Hex;
+  signature: string;
+}
+
 export interface SignedCommitmentToken {
-  version: "1.3.0";
+  version: "1.3.0" | "1.5.0";
   domain: EIP712DomainData;
   message: {
     agreementHash: Hex;
@@ -25,6 +31,7 @@ export interface SignedCommitmentToken {
   };
   signer: Hex;
   signature: Hex;
+  pqcAttestation?: PqcAttestation;
 }
 
 export interface AgreementRecord {
