@@ -15,7 +15,7 @@ export const SCT_QR_PREFIX = "ct:sct:v1:";
  *   Compact receipts embedded in user artifacts allow decentralized state reconstruction.
  */
 export interface CompactSCTPayload {
-  v: "1.3.0";
+  v: "1.3.0" | "1.5.0";
   c: number; // chainId
   a: Hex; // contract address
   h: Hex; // agreementHash
