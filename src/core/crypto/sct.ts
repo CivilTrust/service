@@ -1,11 +1,14 @@
 import {
+  bytesToHex,
   concat,
+  hexToBytes,
   keccak256,
   recoverTypedDataAddress,
   toHex,
   type Hex,
 } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
+import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import type {
   EIP712DomainData,
   PqcAttestation,
@@ -153,4 +156,54 @@ export function attachPqcAttestation(
     version: "1.5.0",
     pqcAttestation,
   };
+}
+
+/**
+ * Derive the ML-DSA-65 public key from a 32-byte hex seed.
+ */
+export function derivePqcPublicKey(seedHex: Hex): Hex {
+  const { publicKey } = ml_dsa65.keygen(hexToBytes(seedHex));
+  return bytesToHex(publicKey);
+}
+
+/**
+ * Sign an SCT's canonical digest with ML-DSA-65 (FIPS 204) using a 32-byte hex seed.
+ */
+export function signSctPqcAttestation(
+  sct: SignedCommitmentToken,
+  seedHex: Hex,
+): PqcAttestation {
+  const { publicKey, secretKey } = ml_dsa65.keygen(hexToBytes(seedHex));
+  const digestBytes = hexToBytes(sctPqcAttestationDigest(sct));
+  const signatureBytes = ml_dsa65.sign(digestBytes, secretKey);
+  return {
+    algorithm: "ML-DSA-65",
+    publicKeyCommitment: keccak256(bytesToHex(publicKey)),
+    signature: bytesToHex(signatureBytes),
+  };
+}
+
+/**
+ * Verify an SCT's ML-DSA-65 PQC attestation against a known Notary ML-DSA-65 public key.
+ */
+export function verifySctPqcAttestation(
+  sct: SignedCommitmentToken,
+  expectedPublicKeyHex: Hex,
+): boolean {
+  const att = sct.pqcAttestation;
+  if (!att || att.algorithm !== "ML-DSA-65") {
+    return false;
+  }
+  const expectedCommitment = keccak256(expectedPublicKeyHex).toLowerCase();
+  if (att.publicKeyCommitment.toLowerCase() !== expectedCommitment) {
+    return false;
+  }
+  try {
+    const digestBytes = hexToBytes(sctPqcAttestationDigest(sct));
+    const sigBytes = hexToBytes(att.signature as Hex);
+    const pubBytes = hexToBytes(expectedPublicKeyHex);
+    return ml_dsa65.verify(sigBytes, digestBytes, pubBytes);
+  } catch {
+    return false;
+  }
 }

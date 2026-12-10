@@ -13,6 +13,7 @@
     "format": "prettier --write \"src/**/*.ts\" \"tests/**/*.ts\""
   },
   "dependencies": {
+    "@noble/post-quantum": "^0.8.0",
     "hono": "^4.13.7",
     "viem": "^2.56.5",
     "zod": "^4.6.4"

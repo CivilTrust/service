@@ -1,10 +1,13 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import type { Hex } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
 import {
+  attachPqcAttestation,
   generateSCTNonce,
   receiptSignerAddresses,
   signSCT,
+  signSctPqcAttestation,
   verifySCT,
 } from "../../core/crypto/sct.js";
 import { createRegistryDomain } from "../../core/crypto/eip712.js";
@@ -25,7 +28,7 @@ const SubmitSchema = z.object({
 const RecoverSchema = z.object({
   sct: z
     .object({
-      version: z.literal("1.3.0"),
+      version: z.enum(["1.3.0", "1.5.0"]),
       domain: z.object({
         name: z.string(),
         version: z.string(),
@@ -40,6 +43,13 @@ const RecoverSchema = z.object({
       }),
       signer: z.string(),
       signature: z.string(),
+      pqcAttestation: z
+        .object({
+          algorithm: z.enum(["ML-DSA-65", "ML-DSA-87", "SLH-DSA-SHA2-128f"]),
+          publicKeyCommitment: z.string(),
+          signature: z.string(),
+        })
+        .optional(),
     })
     .optional(),
   qrPayload: z.string().optional(),
@@ -64,23 +74,33 @@ export function createAgreementsRouter(
     // Check if already registered
     const existing = await storage.getAgreementByHash(agreementHash);
     if (existing) {
+      const receiptKey =
+        config.RECEIPT_SIGNER_PRIVATE_KEY ?? config.SIGNER_PRIVATE_KEY;
+      const baseSct: SignedCommitmentToken = {
+        version: "1.3.0",
+        domain: createRegistryDomain(
+          config.CHAIN_ID,
+          config.REGISTRY_CONTRACT_ADDRESS,
+        ),
+        message: {
+          agreementHash: existing.agreementHash,
+          dateKey: existing.dateKey,
+          timestamp: existing.receiptTimestamp,
+          nonce: existing.nonce,
+        },
+        signer: privateKeyToAccount(receiptKey).address,
+        signature: existing.sctSignature,
+      };
+      const responseSct = config.RECEIPT_PQC_SEED
+        ? attachPqcAttestation(
+            baseSct,
+            signSctPqcAttestation(baseSct, config.RECEIPT_PQC_SEED),
+          )
+        : baseSct;
       return jsonSuccess(
         c,
         {
-          sct: {
-            version: "1.3.0",
-            domain: createRegistryDomain(
-              config.CHAIN_ID,
-              config.REGISTRY_CONTRACT_ADDRESS,
-            ),
-            message: {
-              agreementHash: existing.agreementHash,
-              dateKey: existing.dateKey,
-              timestamp: existing.receiptTimestamp,
-              nonce: existing.nonce,
-            },
-            signature: existing.sctSignature,
-          },
+          sct: responseSct,
           status: existing.status,
         },
         200,
@@ -97,7 +117,7 @@ export function createAgreementsRouter(
     );
 
     // Sign EIP-712 Receipt (SCT) with the receipt-tier key when configured (layered notary mode)
-    const sct = await signSCT(
+    const baseSct = await signSCT(
       agreementHash,
       dateKey,
       now,
@@ -105,6 +125,12 @@ export function createAgreementsRouter(
       config.RECEIPT_SIGNER_PRIVATE_KEY ?? config.SIGNER_PRIVATE_KEY,
       domain,
     );
+    const sct = config.RECEIPT_PQC_SEED
+      ? attachPqcAttestation(
+          baseSct,
+          signSctPqcAttestation(baseSct, config.RECEIPT_PQC_SEED),
+        )
+      : baseSct;
 
     // Save to storage
     await storage.insertAgreement({

@@ -3,11 +3,14 @@ import { keccak256, toHex, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import {
   attachPqcAttestation,
+  derivePqcPublicKey,
   generateSCTNonce,
   receiptSignerAddresses,
   sctPqcAttestationDigest,
   signSCT,
+  signSctPqcAttestation,
   verifySCT,
+  verifySctPqcAttestation,
 } from "../../src/core/crypto/sct.js";
 import { encodeSCTForQR, decodeSCTFromQR } from "../../src/client/pdf-sct.js";
 
@@ -135,14 +138,21 @@ describe("SCT Receipt Cryptography & QR Encoding", () => {
     const digest = sctPqcAttestationDigest(sct);
     expect(digest.startsWith("0x")).toBe(true);
 
-    const pqcSct = attachPqcAttestation(sct, {
-      algorithm: "ML-DSA-65",
-      publicKeyCommitment: keccak256(toHex("ml-dsa-65-pub")),
-      signature: "base64-mldsa65-sig-placeholder",
-    });
+    const pqcSeed = `0x${"42".repeat(32)}` as Hex;
+    const pqcPubKey = derivePqcPublicKey(pqcSeed);
+    const pqcAttestation = signSctPqcAttestation(sct, pqcSeed);
+    const pqcSct = attachPqcAttestation(sct, pqcAttestation);
 
     expect(pqcSct.version).toBe("1.5.0");
     expect(pqcSct.pqcAttestation?.algorithm).toBe("ML-DSA-65");
     expect(await verifySCT(pqcSct)).toBe(true);
+    expect(verifySctPqcAttestation(pqcSct, pqcPubKey)).toBe(true);
+
+    // Tampered agreement hash invalidates PQC attestation
+    const tampered = {
+      ...pqcSct,
+      message: { ...pqcSct.message, agreementHash: keccak256(toHex("tampered")) },
+    };
+    expect(verifySctPqcAttestation(tampered, pqcPubKey)).toBe(false);
   });
 });

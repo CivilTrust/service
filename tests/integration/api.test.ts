@@ -8,7 +8,12 @@ import { createServiceApp } from "../../src/app.js";
 import { runDailyAnchorTask } from "../../src/cron/anchor-task.js";
 import { MerkleTree, hashAgreementLeaf } from "../../src/core/crypto/merkle.js";
 import { encodeSCTForQR } from "../../src/client/pdf-sct.js";
-import { signSCT } from "../../src/core/crypto/sct.js";
+import {
+  derivePqcPublicKey,
+  signSCT,
+  verifySCT,
+  verifySctPqcAttestation,
+} from "../../src/core/crypto/sct.js";
 import { createRegistryDomain } from "../../src/core/crypto/eip712.js";
 
 describe("Integration: CivilTrust Service API & Lifecycles", () => {
@@ -245,5 +250,53 @@ describe("Integration: CivilTrust Service API & Lifecycles", () => {
     expect(forgedRes.status).toBe(401);
 
     tierStorage.close();
+  });
+
+  it("PQC Notary: /submit issues v1.5.0 SCT with real ML-DSA-65 attestation and /recover accepts it", async () => {
+    const pqcSeed = `0x${"77".repeat(32)}` as Hex;
+    const pqcPubKey = derivePqcPublicKey(pqcSeed);
+    const pqcConfig: AppConfig = {
+      ...config,
+      RECEIPT_PQC_SEED: pqcSeed,
+    };
+    const pqcStorage = new SqliteStorageAdapter(":memory:");
+    const pqcApp = createServiceApp(pqcStorage, pqcConfig, mockChain);
+
+    const agreementHash = keccak256(toHex("agreement:pqc:submit"));
+    const submitRes = await pqcApp.request("/api/v1/agreements/submit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ agreementHash }),
+    });
+    expect(submitRes.status).toBe(201);
+    const submitBody = (await submitRes.json()) as any;
+    expect(submitBody.data.sct.version).toBe("1.5.0");
+    expect(submitBody.data.sct.pqcAttestation.algorithm).toBe("ML-DSA-65");
+    expect(await verifySCT(submitBody.data.sct)).toBe(true);
+    expect(verifySctPqcAttestation(submitBody.data.sct, pqcPubKey)).toBe(true);
+
+    // Idempotent retry also returns v1.5.0 with identical verifiable PQC attestation
+    const retryRes = await pqcApp.request("/api/v1/agreements/submit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ agreementHash }),
+    });
+    expect(retryRes.status).toBe(200);
+    const retryBody = (await retryRes.json()) as any;
+    expect(retryBody.data.sct.version).toBe("1.5.0");
+    expect(verifySctPqcAttestation(retryBody.data.sct, pqcPubKey)).toBe(true);
+
+    // /recover accepts v1.5.0 SCTs on a fresh node simulating storage loss
+    const pqcStorage2 = new SqliteStorageAdapter(":memory:");
+    const pqcApp2 = createServiceApp(pqcStorage2, pqcConfig, mockChain);
+    const recoverRes = await pqcApp2.request("/api/v1/agreements/recover", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sct: submitBody.data.sct }),
+    });
+    expect(recoverRes.status).toBe(200);
+
+    pqcStorage2.close();
+    pqcStorage.close();
   });
 });

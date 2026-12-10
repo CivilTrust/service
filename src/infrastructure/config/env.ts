@@ -20,6 +20,11 @@ export const EnvSchema = z.object({
     .regex(/^0x[a-fA-F0-9]{64}$/, { error: "Invalid receipt signer key" })
     .optional()
     .transform((val) => val as Hex | undefined),
+  RECEIPT_PQC_SEED: z
+    .string()
+    .regex(/^0x[a-fA-F0-9]{64}$/, { error: "Invalid PQC seed (expected 32-byte hex)" })
+    .transform((val) => val as Hex)
+    .optional(),
   RELAYER_PRIVATE_KEY: z
     .string()
     .regex(/^0x[a-fA-F0-9]{64}$/, { error: "Invalid relayer key" })
